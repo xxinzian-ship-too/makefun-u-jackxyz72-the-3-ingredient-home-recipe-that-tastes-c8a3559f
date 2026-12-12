@@ -16,6 +16,7 @@ TEXT = 'Brown butter + instant ramen + one soft egg: toss noodles in the nutty b
 MAX_CHARS = 160
 OUT_NAME = "entry.txt"
 MARKERS = ()
+# Validated writer: gate first, then atomic write with read-back check.
 
 
 def gate_error(text: str) -> str | None:
