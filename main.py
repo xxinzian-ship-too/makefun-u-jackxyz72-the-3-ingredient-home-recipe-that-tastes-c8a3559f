@@ -1,73 +1,59 @@
 #!/usr/bin/env python3
-"""The 3-Ingredient Home Recipe That Tastes Expensive - make.fun program/v1 entry.
+"""Entry program: three-ingredient recipe, one line out.
 
-Writes one text to /output/entry.txt (or $MAKEFUN_OUTPUT_DIR/entry.txt
-for local checks). Runs on Python 3.13, standard library only; no network.
-The text is validated against the competition gate BEFORE anything is
-written: a missing/blank text or a text over the character limit fails
-loudly (a clear message and a non-zero exit) instead of leaving a bad
-file behind a success exit code.
+Standard library only. The line is checked before any file appears,
+so a bad line exits non-zero instead of leaving a broken entry.txt.
 """
 import os
 import sys
 from pathlib import Path
 
-TEXT = 'Brown butter + instant ramen + one soft egg: toss noodles in the nutty butter with a splash of noodle water — tastes like a $28 bistro plate, costs $1.40.'
-MAX_CHARS = 160
-OUT_NAME = "entry.txt"
-MARKERS = ()
-# Validated writer: gate first, then atomic write with read-back check.
+ENTRY_LINE = 'Brown butter + instant ramen + one soft egg: toss noodles in the nutty butter with a splash of noodle water — tastes like a $28 bistro plate, costs $1.40.'
+LIMIT = 160
+# Gate first, write second: nothing lands on disk for a bad line.
 
 
-def gate_error(text: str) -> str | None:
-    """Return an error message if text fails the competition gate, else None."""
-    if not text.strip():
-        return "gate: text is empty or only whitespace"
-    if len(text) > MAX_CHARS:
-        return f"gate: text is {len(text)} characters, over the {MAX_CHARS} limit"
-    for marker in MARKERS:
-        if marker not in text:
-            return f"gate: text is missing required element {marker!r}"
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        return f"gate: text is not valid UTF-8: {exc}"
+def check_line(line):
+    """None when the line is fit to ship, else a short reason."""
+    if not line or not line.strip():
+        return "line is blank"
+    if "\n" in line or "\r" in line:
+        return "line spans more than one line"
+    if len(line) > LIMIT:
+        return f"line runs {len(line)} chars, limit is {LIMIT}"
     return None
 
 
-def write_entry(text: str, out_dir: str) -> int:
-    """Write text plus a trailing newline to out_dir/entry.txt, then verify it."""
-    path = Path(out_dir) / OUT_NAME
-    tmp_path = path.with_suffix(".txt.tmp")
+def emit_entry(line, folder):
+    """Drop line + newline into folder/entry.txt, atomically."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    final = folder / "entry.txt"
+    staging = folder / ".entry.txt.part"
+    payload = line + "\n"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(text + "\n", encoding="utf-8", newline="\n")
-        tmp_path.chmod(0o644)
-        tmp_path.replace(path)
-    except OSError as exc:
-        print(f"error: could not write {path}: {exc}", file=sys.stderr)
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
+        staging.write_text(payload, encoding="utf-8", newline="\n")
+        staging.chmod(0o644)
+        staging.replace(final)
+    except OSError as problem:
+        print(f"write failed for {final}: {problem}", file=sys.stderr)
+        staging.unlink(missing_ok=True)
         return 1
-    with open(path, encoding="utf-8", newline="\n") as f:
-        written = f.read()
-    if written != text + "\n":
-        print(f"error: wrote {path} but contents do not match", file=sys.stderr)
+    if final.read_text(encoding="utf-8", newline="\n") != payload:
+        print(f"read-back mismatch on {final}", file=sys.stderr)
         return 1
-    print(f"wrote {path} ({len(text)} characters)")
+    print(f"entry.txt ready ({len(line)} chars) in {folder}")
     return 0
 
 
-def main() -> int:
-    error = gate_error(TEXT)
-    if error is not None:
-        print(error, file=sys.stderr)
+def run():
+    complaint = check_line(ENTRY_LINE)
+    if complaint:
+        print(complaint, file=sys.stderr)
         return 1
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    return write_entry(TEXT, out_dir)
+    destination = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    return emit_entry(ENTRY_LINE, destination)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())
